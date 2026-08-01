@@ -3,15 +3,17 @@
 # start-vllm-tp2.sh — Original TP=2 launch script (preserved)
 # Dual RTX 3090 · Qwen3.6-35B-A3B pack-quantized · 16K context
 # ==============================================================
-# This is the original configuration using tensor parallelism.
-# Compared to PP=2 (start-vllm.sh), this config:
+# HISTORICAL REFERENCE ONLY — NOT the current production config.
+# The live production config is deployment/start-vllm.sh (TP=2,
+# 262K context, fp8 KV, flashinfer, gpu-mem 0.80). This script is
+# preserved for reproducibility of the original 16K-context setup
+# and the PP=2 vs TP=2 comparison (benchmarks/parallelism-comparison.md).
+#
+# Original commentary:
 #   - Splits weights at the tensor level across GPUs
 #   - Requires 60+ all-reduce ops per forward pass
 #   - Is bottlenecked by PCIe chipset communication latency
 #   - Achieved 28 tok/s generation vs 112 tok/s with PP=2
-#
-# Preserved for reproducibility and comparison benchmarking.
-# See benchmarks/parallelism-comparison.md for full analysis.
 # ==============================================================
 
 cd ~
