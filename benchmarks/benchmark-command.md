@@ -4,83 +4,89 @@
 
 The benchmarks use vLLM's OpenAI-compatible API endpoint with direct HTTP requests. This measures real-world latency as experienced by client applications (Hermes Agent, Free Claude Code), not synthetic throughput.
 
+## Token Accounting — Read This First
+
+Two counting methods exist in this repo's history:
+
+1. **API token counts (correct)** — `usage.completion_tokens` / `usage.prompt_tokens` from the response. Used by `comprehensive-benchmark-v2.py` (non-streaming paths), `prefill-scaling-test.py`, and the single-request probes.
+2. **Word counts (wrong, historical)** — `len(text.split())` on output text. The original `sustained-burn-continuous.py` used this. On this model the factor is **1.754 tokens/word** (200 API tokens = 114 words). Historical burn "tok/s" values understate real throughput by ~1.75×.
+
+When comparing any numbers, verify which method produced them. The README and `qwen-results.md` use corrected (real token) values.
+
 ## Prerequisites
 
-- vLLM server running with the desired config (`deployment/start-vllm.sh` for PP=2, `deployment/start-vllm-tp2.sh` for TP=2)
-- Server responds on `http://localhost:8000/v1/completions`
+- vLLM server running with the current production config (`deployment/start-vllm.sh`)
+- Server responds on `http://localhost:8000/v1/completions` (and `/v1/chat/completions`)
 
-## Quick Benchmark
+## Benchmark Scripts
 
-The comprehensive benchmark suite:
+| Script | What it measures | Token counting | Runtime |
+|--------|-----------------|----------------|---------|
+| `sustained-burn-continuous.py` | 10-min continuous decode, 4 workers, GPU telemetry | ⚠️ word-count (historical; factor 1.754 for real tok/s) | 10 min |
+| `prefill-scaling-test.py` | TTFT + prefill rate at 1K/8K/32K/64K/128K/256K | ✅ real (stream_options.include_usage + tokenizer-exact prompts) | ~2 min |
+| `comprehensive-benchmark-v2.py` | Single/concurrent throughput, max concurrency, context, latency, fairness, efficiency | ✅ real (non-streaming) | ~15-20 min |
+| `comprehensive-benchmark.py` | Legacy single/concurrent throughput | ✅ real | ~5 min |
+
+## Quick Benchmark (latest suite)
 
 ```bash
-source ~/vllm/bin/activate
-python3 benchmarks/comprehensive-benchmark.py
+# 1. Prefill scaling (needs the vLLM venv python for transformers tokenizer)
+/home/ahmed/vllm/bin/python3 benchmarks/prefill-scaling-test.py
+
+# 2. Single-request + concurrent + efficiency
+python3 benchmarks/comprehensive-benchmark-v2.py
+
+# 3. 10-min sustained burn (decode only)
+python3 benchmarks/sustained-burn-continuous.py
 ```
 
-This measures:
-- Generation throughput (10 runs, 100-tok output)
-- Prompt processing speed (266 → 2,058 token inputs)
-- Concurrent throughput (2 simultaneous requests)
-- GPU utilization and power
-- Sustained generation (200-tok output)
-- Time to First Token
+## Manual Single-Request Probe
 
-## Manual Benchmark Script
-
-Save as `benchmark.py` for isolated tests:
+For a quick, token-accurate decode measurement:
 
 ```python
-import time, json, urllib.request, threading
+import time, json, urllib.request, statistics
 
 MODEL = '/home/ahmed/models/qwen3.6-35b-a3b-awq'
-BASE = 'http://localhost:8000'
+URL = 'http://localhost:8000/v1/completions'
+PROMPT = "Write a detailed essay about transformer architectures."
 
-def chat(prompt, max_tokens=100):
-    body = json.dumps({
-        "model": MODEL,
-        "messages": [{"role": "user", "content": prompt}],
-        "max_tokens": max_tokens,
-        "temperature": 0.0,
-        "stream": False
-    }).encode()
-    req = urllib.request.Request(f'{BASE}/v1/chat/completions', data=body,
-                                 headers={'Content-Type': 'application/json'})
-    t0 = time.perf_counter()
-    resp = urllib.request.urlopen(req, timeout=120)
-    t1 = time.perf_counter()
-    data = json.loads(resp.read())
-    usage = data.get('usage', {})
-    out = usage.get('completion_tokens', 0)
-    return out / (t1 - t0) if t1 > t0 else 0
+def probe(max_tokens=200, n=5):
+    runs = []
+    for _ in range(n):
+        body = json.dumps({"model": MODEL, "prompt": PROMPT,
+                           "max_tokens": max_tokens, "temperature": 0}).encode()
+        req = urllib.request.Request(URL, data=body,
+                                     headers={'Content-Type': 'application/json'})
+        t0 = time.time()
+        with urllib.request.urlopen(req, timeout=120) as r:
+            d = json.loads(r.read())
+        dt = time.time() - t0
+        ct = d['usage']['completion_tokens']   # REAL tokens
+        runs.append(ct / dt)
+    return statistics.mean(runs), min(runs), max(runs)
 
-# Generation benchmark
-results = []
-for i in range(5):
-    t = chat("What is the capital of France?", 100)
-    results.append(t)
-    print(f"Run {i+1}: {t:.1f} tok/s")
-print(f"Avg: {sum(results)/len(results):.1f} tok/s")
+print(f"200-tok decode: avg={probe()[0]:.1f} tok/s")
 ```
 
-## Comparison Benchmarking
+## Prefill Measurement (TTFT)
 
-To compare TP=2 vs PP=2:
+TTFT requires streaming. Use `prefill-scaling-test.py` — it builds prompts with the real tokenizer (`Qwen2Tokenizer`) to hit exact token targets, uses `stream_options.include_usage` for accurate counts, and checks server aliveness after every length so an OOM (like the historical 262K EngineDeadError) is caught and reported instead of hanging.
+
+## Config Comparison Benchmarking
+
+To compare configs:
 
 ```bash
-# 1. Start TP=2 server (separate terminal)
-./deployment/start-vllm-tp2.sh
-
-# 2. Run benchmarks
-python3 benchmarks/comprehensive-benchmark.py > results-tp2.txt
-
-# 3. Stop TP=2 server, start PP=2 server
-pkill -f "vllm serve"
+# 1. Start config A
 ./deployment/start-vllm.sh
 
-# 4. Run same benchmarks
-python3 benchmarks/comprehensive-benchmark.py > results-pp2.txt
+# 2. Run the suite, save output
+python3 benchmarks/comprehensive-benchmark-v2.py > results-a.txt
 
-# 5. Compare
-diff results-tp2.txt results-pp2.txt
+# 3. Stop, change config, start config B, repeat
+# 4. Diff
+diff results-a.txt results-b.txt
 ```
+
+Always record the full launch command with results — vLLM resolved config can differ from what you pass (e.g., quantization auto-detection, engine choice).

@@ -4,6 +4,14 @@
 
 This document compares the two valid production configurations discovered during optimization. Each represents a different architectural approach to multi-GPU inference.
 
+> ⚠️ **UPDATE (2026-08-01): This document describes the V0-engine-era comparison.**
+> The conclusions below applied to vLLM's V0 engine with `--enforce-eager`. On the
+> **V1 engine (vLLM 0.26)**, TP=2 with FlashInfer + FP8 KV + CUDA graphs now delivers
+> **143–151 tok/s single-request — faster than PP=2 ever achieved (112–117 tok/s)** —
+> and is the **current production config** (`deployment/start-vllm.sh`).
+> The V1 scheduler hides the per-layer all-reduce cost that crippled V0-TP.
+> Read this document as history; the tuning guide (`performance-tuning.md`) has the current state.
+
 ## The Hardware Constraint
 
 | Factor | Detail |
@@ -130,9 +138,10 @@ This comparison demonstrates:
 
 ## Config Files
 
-| Config | File |
-|--------|------|
-| TP=2 (original) | `deployment/start-vllm-tp2.sh` |
-| PP=2 (current) | `deployment/start-vllm.sh` |
+| Config | File | Status |
+|--------|------|--------|
+| TP=2 (original, V0) | `deployment/start-vllm-tp2.sh` | Historical reference |
+| PP=2 (V0/V1) | — (documented above) | Superseded 08-01 |
+| **TP=2 (current, V1)** | `deployment/start-vllm.sh` | **Production** |
 
-Both scripts are annotated with the rationale for each flag.
+Both legacy scripts are annotated with the rationale for each flag. The current production script is annotated with measured evidence.

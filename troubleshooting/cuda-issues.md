@@ -83,9 +83,33 @@ vllm serve ... --trust-remote-code
 **Root Cause**: The system's `pip` resolves to Python 3.12 while a separate `~/vllm/` venv exists with Python 3.11, creating confusion about which environment is active.
 
 **Solution**: 
-- Always use full path: `source ~/vllm-venv/bin/activate`
+- Always use full path: `source ~/vllm/bin/activate`
 - Verify: `which python` and `python --version` before running vLLM
-- Use the wrapper script `~/start-vllm.sh` which explicitly sources the correct environment
+- Use the wrapper script `./deployment/start-vllm.sh` which explicitly sources the correct environment
+
+## Issue 7: EngineDeadError at 262K Prefill (gpu-mem 0.95)
+
+**Symptom**: Server runs fine for short prompts, but dies during a 256K+ context prefill. The API server logs `EngineCore encountered an issue` / `EngineDeadError`, then shuts down. A 262K-context benchmark kills it every time.
+
+**Root Cause**: `--gpu-memory-utilization 0.95` leaves ~0 MiB headroom per card. GDN-attention (`chunk_gated_delta_rule_fwd_h`) allocates intermediate tensors (~476 MiB spikes) *outside* the KV cache pool during long-prompt prefill. With no free VRAM, the allocation fails and the engine dies. Memory math: weights 11.3 + activations 7.85 + CUDA graphs 2.59 + non-torch 0.08 GiB ≈ 24.97 GiB > 24.0 GiB — it only worked on short prompts because activation memory isn't fully resident at idle.
+
+**Solution**: Lower to `--gpu-memory-utilization 0.80` — leaves 1.4 GiB headroom at peak 256K prefill (23,143 / 24,576 MiB measured) and ~4.3 GiB at idle. Validated 2026-08-01: true 256K prefill survives.
+
+## Issue 8: CUDA Graph Memory Over-Estimation
+
+**Symptom**: KV cache pool smaller than expected; OOM at lower utilization than the math suggests. vLLM startup shows `CUDA graph pool memory: 2.59 GiB (actual), 2.63 GiB (estimated)` with a warning that the estimated value isn't accounted for in KV cache allocation.
+
+**Root Cause**: vLLM's memory profiler over-estimates CUDA graph memory (~2.63 GiB vs 2.59 GiB actual). Without correction, KV cache allocation under-reserves VRAM, pushing long-context prefills toward OOM.
+
+**Solution**: Set `VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=0` in the launch environment. This uses the actual measured value. Included in `deployment/start-vllm.sh`.
+
+## Issue 9: Benchmark "tok/s" Is Actually Words/s
+
+**Symptom**: Burn-test tok/s values don't match single-request benchmarks; aggregate throughput looks ~1.75× too low.
+
+**Root Cause**: The original `sustained-burn-continuous.py` computed `len(text.split())` — the *word count* of output text — and labeled it tok/s. On this model, **200 API tokens = 114 words** (factor **1.754 tokens/word**), so all word-rate values understate real throughput by ~1.75×.
+
+**Solution**: Count via `usage.completion_tokens` / `usage.prompt_tokens` from the API response, or apply the 1.754 factor to historical word-rate data. Corrected values are used in the README and `benchmarks/qwen-results.md`.
 
 ## Quick Reference — CUDA Diagnostics
 

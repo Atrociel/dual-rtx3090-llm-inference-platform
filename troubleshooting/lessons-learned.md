@@ -10,16 +10,16 @@ Dual RTX 3090s in a closed case will thermal throttle within 10 minutes of susta
 
 **What worked**: Open-air test bench / mining frame configuration with a house fan. GPU temperatures stabilized at 70–80°C under load instead of hitting 85°C throttle limit in a closed case.
 
-### GPU1 Coil Whine — Hard Power Limit
+### GPU1 Coil Whine / Hardware Power Ceiling
 
-GPU1 emits audible coil whine above 300W. This is treated as a hard thermal/electrical limit indicator. **GPU1 is capped at 280W** via NVIDIA power management — not for performance reasons, but because the acoustics signal electrical stress at the VRM level.
+GPU1 emits audible coil whine above ~300W and, under sustained load, draws only ~200W — the SW thermal slowdown counter accumulates, indicating GDDR6X memory-junction throttling (common on 3090s with mining history / degraded thermal pads). **This is a hard hardware ceiling, not a config choice.**
 
-| GPU | Power Limit | Reason |
-|-----|------------|--------|
-| GPU0 | 350W | Standard limit, stable |
-| GPU1 | 280W | Coil whine threshold — hard cap |
+| GPU | Sustained power (measured) | Note |
+|-----|---------------------------|------|
+| GPU0 | ~287W @ 77°C | Standard limit, stable |
+| GPU1 | ~203W @ 69°C | HW ceiling — memory junction throttling |
 
-This creates an asymmetric thermal profile: GPU1 runs cooler but becomes the bottleneck under sustained load if PP=2 assigns it a heavier stage.
+This creates an asymmetric thermal profile: GPU1 runs cooler but is hardware-capped. It does **not** bottleneck throughput — GPU0 is the hot stage in the TP=2 pipeline and both cards hold 99% util.
 
 ### Power Supply Headroom
 
@@ -29,7 +29,19 @@ A single 3090 can spike to 400 W under transient load. Dual cards plus CPU means
 
 On the Z690 Taichi, the primary physical PCIe slot operates at Gen5 ×16, but is configured via BIOS bifurcation to run as two Gen5 x8 paths — one per GPU. Both GPUs share the same physical slot lanes through the motherboard's chipset switch. Verify `nvidia-smi topo -m` output to confirm bifurcation mode is active.
 
-**Implication**: Unlike a true PHB topology where each GPU has independent root-complex access, both cards share ~32 GB/s of effective bandwidth per direction. This directly motivated the TP→PP migration.
+**Implication**: Unlike a true PHB topology where each GPU has independent root-complex access, both cards share ~32 GB/s of effective bandwidth per direction. This historically motivated the TP→PP migration — but on the V1 engine, TP=2 now works fine and is the production config (see `performance-tuning.md`).
+
+### GPU1 Hardware Power Ceiling (~200W)
+
+GPU1 draws ~200W under sustained load despite no driver thermal-history errors — the SW thermal slowdown counter accumulates, indicating GDDR6X memory-junction throttling. This is common on RTX 3090s that were previously mined on (degraded thermal pads). It does **not** affect aggregate throughput: in the TP=2 pipeline GPU0 is the hot stage, and both GPUs sit at 99% util.
+
+### Measurement Discipline — Tokens ≠ Words
+
+The single most misleading benchmark bug in this repo's history: the original burn script counted `len(text.split())` (words) and labeled it tok/s. Real token counts come from `usage.completion_tokens`. On this model the factor is **1.754 tokens/word** — all early throughput numbers were ~1.75× too low. Always record which counting method a number came from.
+
+### gpu-memory-utilization: 0.95 Is a Trap
+
+At 0.95 the server starts fine and serves short prompts, then dies (`EngineDeadError`) on a 262K prefill. The startup log even tells you: peak activation (7.85 GiB) + weights + CUDA graphs ≈ 24.97 GiB > 24.0 GiB. It only "works" because activation memory materializes during the forward pass — the moment a long prompt arrives, you OOM. 0.80 is the validated ceiling with safety margin.
 
 ## Software Lessons
 

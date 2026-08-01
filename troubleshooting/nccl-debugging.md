@@ -2,6 +2,8 @@
 
 A record of NCCL (NVIDIA Collective Communications Library) issues on the dual RTX 3090 setup and their resolutions.
 
+> ⚠️ **UPDATE (2026-08-01)**: Most V0-era NCCL workarounds below (`NCCL_P2P_DISABLE`, `VLLM_SKIP_P2P_CHECK`, `--disable-custom-all-reduce`) were needed for the **V0 engine / PP=2** configs. The current production config (vLLM 0.26 **V1 engine, TP=2**, FlashInfer) runs **without any of these flags** — 1,292 requests, 0 errors, no deadlocks. Read the history below as context; the current `deployment/start-vllm.sh` is the source of truth for what the live server actually needs.
+
 ## Topology Background
 
 The GPUs are connected via **PCIe chipset bifurcation** (no NVLink):

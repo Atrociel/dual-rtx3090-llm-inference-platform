@@ -5,17 +5,19 @@
 The inference server runs from a dedicated Python virtual environment:
 
 ```
-~/vllm/      ← Primary vLLM environment (Python 3.11)
+~/vllm/      ← Primary vLLM environment (Python 3.11, vLLM 0.26.0)
 ```
 
 ### Setup
 
 ```bash
-python3 -m venv ~/vllm-venv
-source ~/vllm-venv/bin/activate
+python3 -m venv ~/vllm
+source ~/vllm/bin/activate
 pip install --upgrade pip
-pip install vllm
+pip install vllm   # 0.26.0 confirmed
 ```
+
+> **Note**: The venv path is `~/vllm/` — earlier docs referenced `~/vllm-venv/` which did not exist. Always check the actual location with `pip show vllm | grep Location`.
 
 ## Model Storage
 
@@ -45,8 +47,8 @@ huggingface-cli login  # Required for gated models
 
 ## CUDA Configuration
 
-- **CUDA 12.0** installed system-wide via `nvcc`
-- **NVIDIA Driver 595.71.05** loaded
+- **CUDA 13.3** in the vLLM venv (via `nvidia/cu13` site-packages)
+- **NVIDIA Driver 595.84** loaded
 - **CUDA_HOME**: Set to vLLM venv's CUDA stubs when needed:
 
 ```bash
@@ -57,25 +59,21 @@ export LD_LIBRARY_PATH=$CUDA_HOME/lib:$CUDA_HOME/lib64:$LD_LIBRARY_PATH
 
 ⚠️ Inconsistent CUDA paths have been a source of bugs — see `troubleshooting/cuda-issues.md`.
 
-> **Note**: The venv path was corrected from `~/vllm-venv/` (which did not exist) to `~/vllm/` after verification. Always check the actual venv location with `pip show vllm | grep Location` before assuming the path.
-
 ## Launch Methods
 
-### Primary: CLI wrapper (recommended)
+### Production (current)
 
 ```bash
-~/start-vllm.sh
+# Repo copy (canonical, annotated)
+./deployment/start-vllm.sh
+
+# Live launcher used today
+~/Desktop/VLLM.sh
 ```
 
-### Alternative: Python API server
+Both launch identical configs: TP=2, fp8 KV, flashinfer, gpu-mem 0.80, 262K ctx, prefix caching, tool calling, `VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=0`, port 8000.
 
-```bash
-cd ~
-source ~/vllm-venv/bin/activate
-python3 ~/vllm-server.py
-```
-
-The Python script (`~/vllm-server.py`) uses `vllm.entrypoints.openai.api_server` and logs to `~/vllm-server.log`.
+> **Note**: Not yet systemd-managed — currently started manually. A `vllm.service` unit is the recommended next step for auto-start on boot.
 
 ## Client Integration
 

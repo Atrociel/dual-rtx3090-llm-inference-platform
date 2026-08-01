@@ -11,7 +11,7 @@ Detailed specifications of the inference workstation.
 | **RAM** | 62 GB DDR4/DDR5 |
 | **Storage** | NVMe SSD (model-loaded) |
 | **OS** | Ubuntu 24.04.4 LTS (Noble) |
-| **Kernel** | Linux 6.17.0-40-generic |
+| **Kernel** | Linux 7.0.0-28-generic |
 | **Hostname** | ahmed-Z690-Taichi |
 
 ## GPU Configuration
@@ -47,21 +47,23 @@ Both GPUs share a single PCIe Gen5 x16 physical slot, split into two x8 lanes vi
 | Software | Version |
 |----------|---------|
 | **Ubuntu** | 24.04.4 LTS |
-| **Linux Kernel** | 6.17.0-40-generic |
-| **NVIDIA Driver** | 595.71.05 |
-| **CUDA Toolkit** | 12.0 |
-| **vLLM** | 0.22.0 (V1 engine) |
-| **Python** | 3.12 |
+| **Linux Kernel** | 7.0.0-28-generic |
+| **NVIDIA Driver** | 595.84 |
+| **CUDA Toolkit** | 13.3 (vLLM venv) |
+| **vLLM** | 0.26.0 (V1 engine) |
+| **Python** | 3.11 (vLLM venv) |
 | **PyTorch** | (shipped with vLLM) |
 
 ## Power & Thermal
 
 | Component | Idle | Load (inference) |
 |-----------|------|-------------------|
-| **GPU 0** | ~46 W / 39°C | ~250–320 W / 70–80°C (capped at 350W) |
-| **GPU 1** | ~39 W / 42°C | ~250–320 W / 70–80°C (capped at 280W — coil whine limit) |
+| **GPU 0** | ~19 W / 42°C | ~287 W / 77°C (99% util) |
+| **GPU 1** | ~38 W / 39°C | ~203 W / 69°C (99% util, hw ceiling) |
 | **CPU** | ~30 W | ~80–150 W |
-| **System total** | ~150 W | ~650–800 W |
+| **System total** | ~150 W | ~590 W (measured, +100W overhead est.) |
+
+Measured under the 2026-08-01 10-min sustained burn: GPU0 77°C @ 287W, GPU1 69°C @ 203W, both at 99% utilization, stable thermal plateau. GPU1 is hardware-capped near ~200W (GDDR6X memory-junction throttling, common on previously-mined 3090s) — it does not bottleneck the TP=2 pipeline.
 
 ## Connected Systems
 
