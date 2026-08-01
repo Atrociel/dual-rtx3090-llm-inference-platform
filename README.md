@@ -8,13 +8,13 @@ A production-grade LLM inference server running on consumer hardware. This repos
 |---|---|
 | **Model** | Qwen3.6-35B-A3B (4-bit pack-quantized, 35.3B param MoE, 3.6B active) |
 | **Hardware** | 2× RTX 3090 24 GB (Z690 Taichi, PCIe Gen5 x8 bifurcation) |
-| **Framework** | vLLM v0.22.0 (V1 engine, PP=2, FlashInfer, FP8 KV cache) |
-| **Generation throughput** | **117.3 tok/s sustained** — 200 tok/s aggregate under load |
-| **Prompt processing** | **1,962–5,158 tok/s** |
-| **Max context** | **262,144 tokens** |
-| **System power** | **~490W** (248W + 200W GPUs sustained) |
-| **Operating cost** | **€0.08 per 1M tokens** (719K tok/hr, €0.06/hr) |
-| **Stability** | ✅ 10-min continuous burn, 0 errors, <1.3% variance |
+| **Framework** | vLLM v0.26.0 (V1 engine, TP=2, FlashInfer, FP8 KV cache) |
+| **Generation throughput** | **150.6 tok/s single-request** — **416 tok/s aggregate** under 4-worker load (real API tokens) |
+| **Prompt processing** | **6,005–36,224 tok/s** (1K–32K ctx) · 20,766 tok/s @128K · 3,480 tok/s @256K |
+| **Max context** | **262,144 tokens** (true 256K prefill validated, no OOM) |
+| **System power** | **~590W** (287W + 203W GPUs + ~100W overhead) |
+| **Operating cost** | **€0.043 per 1M tokens** (~$0.048, 1.5M tok/hr, €0.065/hr) |
+| **Stability** | ✅ 10-min burn, 1,292 req, 0 errors · 256K prefill survives (1.4 GiB headroom) |
 | **Status** | Production — serving Hermes Agent + Free Claude Code |
 
 ## Repository Structure
@@ -22,14 +22,22 @@ A production-grade LLM inference server running on consumer hardware. This repos
 ```
 dual-rtx3090-llm-inference-platform/
 ├── README.md                      ← You are here
+├── AGENTS.md                      — Graphify knowledge-graph hooks
 ├── architecture/
 │   └── hardware-specs.md          — BOM, GPU topology, system specs
 ├── benchmarks/
 │   ├── benchmark-command.md       — Methodology (reproducible)
-│   ├── qwen-results.md            — Latest real-world benchmarks
-│   └── performance-tuning.md      — Parameter exploration & trade-offs
+│   ├── qwen-results.md            — Benchmark results
+│   ├── performance-tuning.md      — Parameter exploration & trade-offs
+│   ├── parallelism-comparison.md  — PP=2 vs TP=2 analysis
+│   ├── sustained-burn-continuous.py — 10-min continuous load test
+│   ├── sustained-burn-results.json / -uncapped.json — Burn datasets
+│   ├── comprehensive-benchmark.py / -v2.py — Full benchmark suite
+│   ├── prefill-scaling-test.py    — Context scaling / TTFT test
+│   └── prefill-scaling-results.json — 1K–256K prefill data
 ├── deployment/
-│   ├── start-vllm.sh              — Production launch script (annotated)
+│   ├── start-vllm.sh              — Production launch script (annotated, current config)
+│   ├── start-vllm-tp2.sh          — Historical TP=2 config (reference only)
 │   ├── environment-notes.md       — VENV setup, model storage, FCC integration
 │   └── docker-compose.yml         — Containerized deployment
 ├── homelab-notes/
@@ -43,61 +51,66 @@ dual-rtx3090-llm-inference-platform/
 
 ## Key Performance
 
-| Metric | Value | vs TP=2 (old) |
-|--------|-------|----------------|
-| **Generation throughput (avg, 10 runs)** | 112.6 tok/s | **4×** |
-| **Sustained generation (200 tok)** | 112.8 tok/s | **4×** |
-| **Prompt processing** | 1,962–5,158 tok/s | **2.8× at 266 tok — 6.4× at 2K** |
-| **Concurrent throughput (2 req)** | 199.5 tok/s | **4.2×** |
-| **Tool calling** | ✅ `qwen3_coder` parser | New |
-| **Max context length** | 262,144 tokens | **16×** |
-| **GPU memory (steady-state)** | 33.3 GB / 48 GB total | 15% less |
-| **GPU power** | ~430W total | **27% less** |
+All throughput values below are **real tokens from API usage accounting** (not word counts). Measured 2026-08-01 on the current production config (vLLM 0.26.0, TP=2, FlashInfer, FP8 KV, gpu-mem 0.80).
+
+| Metric | Value | Notes |
+|--------|-------|-------|
+| **Single-request decode (100 tok)** | 150.6 tok/s | min 146.0 / max 151.7 |
+| **Single-request decode (200 tok)** | 146.3 tok/s | min 144.3 / max 149.3 |
+| **Single-request decode (500 tok)** | 143.5 tok/s | min 142.8 / max 144.6 |
+| **Sustained 4-worker decode** | 104.0 tok/s per-req | **416 tok/s aggregate** |
+| **Latency (4-worker, 200-tok)** | P50 1,860ms · P95 1,902 · P99 2,299 · max 2,308 | 1,292 req, 0 errors |
+| **Prefill 1K / 8K / 32K** | 6,005 / 10,153 / 36,224 tok/s | TTFT 0.17 / 0.79 / 0.88s |
+| **Prefill 64K / 128K / 256K** | 28,533 / 20,766 / 3,480 tok/s | TTFT 2.24 / 6.17 / 73.6s |
+| **Max context** | 262,144 tokens | true 256K prefill, 1.4 GiB headroom |
+| **Tool calling** | ✅ `qwen3_coder` parser | Hermes/agent ready |
+| **GPU memory (steady-state)** | 19.7 GB / 24 GB per GPU | ~4.3 GiB headroom for KV spikes |
+| **Efficiency** | 0.71 tok/s/W · 2,539 tok/kWh | 590W system |
+| **GPU power / thermal** | GPU0 287W @ 77°C · GPU1 203W @ 69°C | both 99% util, stable plateau |
 
 ## Design Decisions
 
 Every flag in the launch script (`deployment/start-vllm.sh`) represents a deliberate engineering trade-off. Here's the reasoning:
 
-### Pipeline Parallelism (PP=2) instead of Tensor Parallelism (TP=2)
+### Tensor Parallelism (TP=2) on the V1 engine — current config
 
-| Approach | Communication pattern | Overhead on PCIe Gen5 x8 |
-|----------|----------------------|--------------------------|
-| **TP=2** | All-reduce every layer across both GPUs | High — 60+ all-reduce ops per forward pass |
-| **PP=2** (this config) | Single activation transfer per forward pass | Low — 1 transfer between pipeline stages |
+The current production config uses `--tensor-parallel-size 2` on vLLM's V1 engine, and it is the fastest configuration this platform has ever run: **150 tok/s single-request, 416 tok/s aggregate** — beating the previous PP=2 config (112–117 tok/s) by ~30%.
 
-The RTX 3090s connect through PCIe Gen5 x8 bifurcation (a single x16 lane split into two x8 paths, no NVLink). Effective bandwidth is ~32 GB/s per direction — equivalent to Gen4 x16 — but the topology means both GPUs share the same physical slot's lanes rather than having independent PHB connections. TP=2 requires per-layer all-reduce across this inter-GPU link, which capped throughput at 28 tok/s. PP=2 splits the model by layers: GPU0 runs layers 1–N/2, GPU1 runs N/2+1–N, with a single activation tensor passed between them. This avoids the all-reduce bottleneck entirely, delivering **3.4–4.1×** improvement.
+Historical note: the original TP=2 attempt on the V0 engine (vLLM 0.22, `--enforce-eager`, custom all-reduce disabled) was capped at **28 tok/s** by per-layer all-reduce across the PCIe Gen5 x8 link — that's what drove the original switch to PP=2. On V1 + FlashInfer + FP8 KV, TP=2 no longer hits that wall; the V1 scheduler and kernel pipeline hide the inter-GPU communication cost. See `benchmarks/parallelism-comparison.md` for the full V0-era analysis.
 
-The trade-off: PP=2 underutilizes both GPUs on small batches (<4 tokens, typical for single-user chat) because only one pipeline stage is active at a time. Batch-level pipelining mitigates this with `--max-num-seqs 4`.
+| Approach | Engine | Communication pattern | Result |
+|----------|--------|----------------------|--------|
+| **TP=2 (original)** | V0 | All-reduce every layer across PCIe x8 | 28 tok/s — abandoned |
+| **PP=2** (superseded) | V0/V1 | Single activation transfer per forward pass | 112–117 tok/s |
+| **TP=2 (current)** | V1 + FlashInfer | All-reduce hidden by V1 pipeline | **143–151 tok/s** |
 
 ### FlashInfer Attention Backend
 
-FlashInfer is the fastest attention kernel backend for Ampere (compute 8.6). vLLM defaults to SDP (PyTorch's scaled dot-product attention), which is 20–30% slower on this hardware. FlashInfer's efficient variable-length sequence handling also makes it a better match for chunked prefill.
+FlashInfer is the fastest attention kernel backend for Ampere (compute 8.6). vLLM defaults to SDP (PyTorch's scaled dot-product attention), which is 20–30% slower on this hardware. FlashInfer's efficient variable-length sequence handling also makes it a better match for chunked prefill — it's the difference between 6K and 36K tok/s prefill.
 
 ### FP8 KV Cache
 
-KV cache is the largest memory consumer after model weights. At FP8, each KV entry takes 1 byte per value instead of 2 (FP16) or 4 (FP32). This enables **522,000 tokens** of KV cache within 48 GB VRAM. The accuracy trade-off is negligible for inference — FP8 KV cache preserves ~99.9% of model output quality.
+KV cache is the largest memory consumer after model weights. At FP8, each KV entry takes 1 byte per value instead of 2 (FP16) or 4 (FP32). This is what makes 262K context fit in 48 GB VRAM alongside weights, activations, and CUDA graphs. The accuracy trade-off is negligible for inference — FP8 KV cache preserves ~99.9% of model output quality.
 
-### Chunked Prefill + Prefix Caching
+### Prefix Caching
 
-Two complementary optimizations for interactive serving:
-- **Chunked prefill** splits long prompts (e.g., 100K token agent context) into 8K chunks so the server can interleave decode for other requests between prefill chunks
-- **Prefix caching** hashes KV cache blocks and reuses them across requests with identical prefixes (e.g., system prompts) — TTFT drops to near zero for the second identical request
+Prefix caching hashes KV cache blocks and reuses them across requests with identical prefixes (e.g., system prompts) — TTFT drops to near zero for the second identical request. For agent workloads that resend the same system prompt, this is the single biggest interactive-latency win.
 
 ### 262K Context Window
 
-The model natively supports 262,144 tokens of context. With gpu-mem-util=0.75, FP8 KV cache, and PP=2, we can fit ~522K tokens total across both GPUs — enough for 2 simultaneous 262K-context requests. For typical agent workloads (4–32K context), this allows 16–130 concurrent requests.
+The model natively supports 262,144 tokens of context. Validated on 2026-08-01: a **true 256,016-token prefill completes in 73.6s** (3,480 tok/s) with GPU memory peaking at 23,143 MiB of 24,576 MiB per GPU — **1.4 GiB headroom, no OOM**. This is the synthetic worst case; real agent workloads rely on prefix caching, so repeat long-context requests are far cheaper than the first cold prefill.
 
-### CUDA Graphs
+### CUDA Graphs + memory profiler fix
 
-Enabled (not using `--enforce-eager`). PP=2 + FlashInfer doesn't trigger the CUDA graph segfaults seen with TP=2 + AWQ Marlin. CUDA graphs capture the GPU execution path once and replay it, providing ~10% throughput improvement over eager mode.
+CUDA graphs are enabled (no `--enforce-eager`), capturing the GPU execution path once and replaying it for ~10% throughput gain. Requires `VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=0` — without it, vLLM over-estimates CUDA graph memory (~2.63 GiB) during KV cache allocation and under-reserves VRAM.
 
-### `--gpu-memory-utilization 0.75`
+### `--gpu-memory-utilization 0.80` — the OOM fix
 
-At 75%, ~36 GB of 48 GB VRAM is reserved for model + KV cache, leaving 12 GB headroom. This sounds conservative, but with FP8 KV cache at 262K context, KV cache spikes during concurrent prefill can be large. Higher values (0.85+) caused OOM with full context length.
+This is the single most important flag. At 0.95, the server **died (EngineDeadError) during a 262K prefill** — the log showed ~0 MiB free per card and attention intermediates spike ~476 MiB outside the KV pool. Dropping to 0.80 leaves 1.4–4.3 GiB headroom and **survives true 256K prefill**. Higher values (0.85+) OOM at full context length; 0.80 is the validated sweet spot.
 
-### `--max-num-seqs 4` / `--max-num-batched-tokens 8192`
+### `--max-num-seqs 32` / `--max-num-batched-tokens 32768`
 
-Balanced for agent workloads. Higher batch sizes increase throughput but degrade per-request latency. At max-num-seqs=4 with chunked prefill=8192, a single long prefill doesn't block the batch, yet burst throughput is available when four short requests arrive simultaneously.
+Throughput config for concurrent serving. 32 sequence slots saturate both GPUs at ~99% util under 4-worker sustained load (416 tok/s aggregate). 32K batched tokens keeps GDN-attention intermediates bounded — the 65536-batched-token config (with 0.90+ util) is what OOM'd at 262K prefill. This is the difference between a synthetic benchmark config and a production agent-serving config.
 
 ## Why This Matters
 
@@ -105,8 +118,8 @@ This isn't "I ran a model." This is:
 
 - **Hardware systems engineering** — building, diagnosing, and constraining consumer GPU hardware for a workload it wasn't designed for
 - **Deployment engineering** — selecting and configuring vLLM flags with understanding of their interactions
-- **Performance analysis** — benchmarking with real metrics, not logs
-- **Troubleshooting** — solving NCCL deadlocks, CUDA OOM, dtype mismatches, and PCIe topology limits
+- **Performance analysis** — benchmarking with real metrics, not logs (and correcting word-count vs token-count measurement errors when found)
+- **Troubleshooting** — solving NCCL deadlocks, CUDA OOM, dtype mismatches, EngineDeadError at prefill, and PCIe topology limits
 - **Documentation** — capturing decisions, trade-offs, and failures so the next engineer learns faster
 
 ## Security
@@ -130,7 +143,7 @@ This deployment follows standard workstation hardening practices:
 ## Getting Started
 
 ```bash
-# 1. Start the server
+# 1. Start the server (current production config)
 ./deployment/start-vllm.sh
 
 # 2. Test
@@ -141,5 +154,7 @@ curl http://localhost:8000/v1/chat/completions \
        "max_tokens": 10}'
 
 # 3. Run benchmarks
-python3 benchmarks/benchmark.py
+python3 benchmarks/sustained-burn-continuous.py     # 10-min burn (decode)
+python3 benchmarks/prefill-scaling-test.py          # 1K–256K prefill / TTFT
+python3 benchmarks/comprehensive-benchmark-v2.py    # full suite
 ```
