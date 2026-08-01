@@ -24,6 +24,7 @@ When comparing any numbers, verify which method produced them. The README and `q
 |--------|-----------------|----------------|---------|
 | `sustained-burn-continuous.py` | 10-min continuous decode, 4 workers, GPU telemetry | ⚠️ word-count (historical; factor 1.754 for real tok/s) | 10 min |
 | `prefill-scaling-test.py` | TTFT + prefill rate at 1K/8K/32K/64K/128K/256K | ✅ real (stream_options.include_usage + tokenizer-exact prompts) | ~2 min |
+| `concurrency-scaling-test.py` | Aggregate/per-worker throughput at 1/2/4/8/16/32 concurrent | ✅ real (usage.completion_tokens) | ~4 min |
 | `comprehensive-benchmark-v2.py` | Single/concurrent throughput, max concurrency, context, latency, fairness, efficiency | ✅ real (non-streaming) | ~15-20 min |
 | `comprehensive-benchmark.py` | Legacy single/concurrent throughput | ✅ real | ~5 min |
 

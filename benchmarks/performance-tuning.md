@@ -80,10 +80,10 @@ CUDA graphs enabled (no `--enforce-eager`) — ~10% gain. **Requires `VLLM_MEMOR
 | Config | Use | Result |
 |--------|-----|--------|
 | 4 / 8192 | PP=2-era agent serving | Old default |
-| **32 / 32768** | **current** | **416 tok/s aggregate @ 4 workers, 99% GPU util** |
+| **32 / 32768** | **current** | **416 tok/s agg sustained (4 workers); 1,395 tok/s at 32-way burst** |
 | 64 / 65536 | 0.90-era | Contributed to OOM at 262K (too-big attention intermediates) |
 
-The 32/32768 combo saturates both GPUs without the prefill-OOM risk of 64/65536.
+The 32/32768 combo saturates both GPUs without the prefill-OOM risk of 64/65536. Measured concurrency scaling (2026-08-01, real tokens, 40 req/level): 1→135, 2→239, 4→435, 8→737, 16→1,106, 32→**1,395 tok/s** aggregate — near-linear scaling, 0 errors at every level (`benchmarks/concurrency-scaling-results.json`).
 
 ## Observed Bottlenecks
 

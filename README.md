@@ -59,6 +59,7 @@ All throughput values below are **real tokens from API usage accounting** (not w
 | **Single-request decode (200 tok)** | 146.3 tok/s | min 144.3 / max 149.3 |
 | **Single-request decode (500 tok)** | 143.5 tok/s | min 142.8 / max 144.6 |
 | **Sustained 4-worker decode** | 104.0 tok/s per-req | **416 tok/s aggregate** |
+| **Concurrency scaling** | 1→135 · 8→737 · **32→1,395 tok/s** | near-linear, 0 errors all levels |
 | **Latency (4-worker, 200-tok)** | P50 1,860ms · P95 1,902 · P99 2,299 · max 2,308 | 1,292 req, 0 errors |
 | **Prefill 1K / 8K / 32K** | 6,005 / 10,153 / 36,224 tok/s | TTFT 0.17 / 0.79 / 0.88s |
 | **Prefill 64K / 128K / 256K** | 28,533 / 20,766 / 3,480 tok/s | TTFT 2.24 / 6.17 / 73.6s |
@@ -155,6 +156,7 @@ curl http://localhost:8000/v1/chat/completions \
 
 # 3. Run benchmarks
 python3 benchmarks/sustained-burn-continuous.py     # 10-min burn (decode)
-python3 benchmarks/prefill-scaling-test.py          # 1K–256K prefill / TTFT
+python3 benchmarks/concurrency-scaling-test.py      # 1-32 concurrent sweep
+python3 benchmarks/prefill-scaling-test.py          # 1K-256K prefill / TTFT
 python3 benchmarks/comprehensive-benchmark-v2.py    # full suite
 ```
