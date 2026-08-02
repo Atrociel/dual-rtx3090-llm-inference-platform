@@ -1,0 +1,58 @@
+{
+  "test_params": {
+    "model": "/home/ahmed/models/qwen3.6-35b-a3b-awq",
+    "targets": [
+      1000,
+      8000,
+      32000,
+      64000,
+      128000,
+      256000
+    ],
+    "timestamp": "2026-08-01T22:53:11"
+  },
+  "results": [
+    {
+      "target": 1000,
+      "actual_prompt_tokens": 1015,
+      "ttft_s": 0.174,
+      "total_s": 0.247,
+      "prefill_tok_s": 5840.1
+    },
+    {
+      "target": 8000,
+      "actual_prompt_tokens": 8019,
+      "ttft_s": 1.18,
+      "total_s": 1.25,
+      "prefill_tok_s": 6794.3
+    },
+    {
+      "target": 32000,
+      "actual_prompt_tokens": 32015,
+      "ttft_s": 4.568,
+      "total_s": 4.648,
+      "prefill_tok_s": 7008.1
+    },
+    {
+      "target": 64000,
+      "actual_prompt_tokens": 64016,
+      "ttft_s": 8.958,
+      "total_s": 9.017,
+      "prefill_tok_s": 7145.9
+    },
+    {
+      "target": 128000,
+      "actual_prompt_tokens": 128017,
+      "ttft_s": 25.223,
+      "total_s": 25.279,
+      "prefill_tok_s": 5075.4
+    },
+    {
+      "target": 256000,
+      "actual_prompt_tokens": 256016,
+      "ttft_s": 80.728,
+      "total_s": 80.771,
+      "prefill_tok_s": 3171.4
+    }
+  ]
+}

@@ -1,0 +1,97 @@
+{
+  "test_params": {
+    "model": "/home/ahmed/models/qwen3.6-35b-a3b-awq",
+    "levels": [
+      1,
+      2,
+      4,
+      8,
+      16,
+      32
+    ],
+    "reqs_per_level": 40,
+    "max_tokens": 200,
+    "token_counting": "api usage.completion_tokens",
+    "timestamp": "2026-08-01T22:50:28"
+  },
+  "results": [
+    {
+      "concurrency": 1,
+      "requests": 40,
+      "errors": 0,
+      "wall_s": 38.78,
+      "total_tokens": 8000,
+      "aggregate_tok_s": 206.3,
+      "per_worker_avg_tok_s": 206.4,
+      "per_worker_min_tok_s": 194.0,
+      "per_worker_max_tok_s": 216.1,
+      "latency_avg_ms": 970.0,
+      "latency_p95_ms": 1017.0
+    },
+    {
+      "concurrency": 2,
+      "requests": 40,
+      "errors": 0,
+      "wall_s": 24.44,
+      "total_tokens": 8000,
+      "aggregate_tok_s": 327.3,
+      "per_worker_avg_tok_s": 169.4,
+      "per_worker_min_tok_s": 80.5,
+      "per_worker_max_tok_s": 185.7,
+      "latency_avg_ms": 1219.0,
+      "latency_p95_ms": 1446.0
+    },
+    {
+      "concurrency": 4,
+      "requests": 40,
+      "errors": 0,
+      "wall_s": 13.59,
+      "total_tokens": 8000,
+      "aggregate_tok_s": 588.8,
+      "per_worker_avg_tok_s": 148.3,
+      "per_worker_min_tok_s": 138.9,
+      "per_worker_max_tok_s": 157.8,
+      "latency_avg_ms": 1350.0,
+      "latency_p95_ms": 1423.0
+    },
+    {
+      "concurrency": 8,
+      "requests": 40,
+      "errors": 0,
+      "wall_s": 8.68,
+      "total_tokens": 8000,
+      "aggregate_tok_s": 921.3,
+      "per_worker_avg_tok_s": 116.3,
+      "per_worker_min_tok_s": 110.1,
+      "per_worker_max_tok_s": 126.0,
+      "latency_avg_ms": 1722.0,
+      "latency_p95_ms": 1813.0
+    },
+    {
+      "concurrency": 16,
+      "requests": 40,
+      "errors": 0,
+      "wall_s": 7.27,
+      "total_tokens": 8000,
+      "aggregate_tok_s": 1100.7,
+      "per_worker_avg_tok_s": 86.2,
+      "per_worker_min_tok_s": 50.8,
+      "per_worker_max_tok_s": 107.6,
+      "latency_avg_ms": 2500.0,
+      "latency_p95_ms": 3886.0
+    },
+    {
+      "concurrency": 32,
+      "requests": 40,
+      "errors": 0,
+      "wall_s": 7.19,
+      "total_tokens": 8000,
+      "aggregate_tok_s": 1112.3,
+      "per_worker_avg_tok_s": 62.4,
+      "per_worker_min_tok_s": 33.4,
+      "per_worker_max_tok_s": 110.9,
+      "latency_avg_ms": 3845.0,
+      "latency_p95_ms": 5871.0
+    }
+  ]
+}

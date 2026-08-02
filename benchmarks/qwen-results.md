@@ -2,7 +2,7 @@
 
 Measured performance on dual RTX 3090s using vLLM. All throughput values are **real tokens from API usage accounting** unless noted.
 
-## Current Production Configuration (validated 2026-08-01)
+## Current Production Configuration (validated 2026-08-02)
 
 | Setting | Value |
 |---------|-------|
@@ -17,10 +17,48 @@ Measured performance on dual RTX 3090s using vLLM. All throughput values are **r
 | **CUDA graphs** | Enabled + `VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=0` |
 | **GPU memory util** | 0.80 |
 | **max-num-seqs / batched-tokens** | 32 / 32768 |
+| **Speculative decoding** | MTP (`--spec-method mtp`, built into Qwen3.6-35B — no external draft) |
+| **Spec tokens** | **3** (sweep verdict 08-02: optimal; N=4 collapses at 32-way, N=5 errors ≥16-way) |
 
-Launch: `deployment/start-vllm.sh`
+Launch: `deployment/start-vllm.sh` (mirrored in `~/Desktop/VLLM.sh`)
 
-## Latest Results (2026-08-01, current config)
+## Latest Results (2026-08-02, MTP spec-3 — CURRENT)
+
+### Single-Request Decode (real API tokens)
+
+| Metric | Value |
+|--------|-------|
+| 200-tok single (40 req) | **215.7 tok/s** avg (min 205.5 / max 222.2) — +59% vs no-MTP 135.4 |
+| 100 / 200 / 500 tok profile (08-01, 0.74 arm) | 194.3 / 211.4 / 197.8 tok/s |
+| Latency 1-way | 927 ms avg / 962 ms P95 (vs 1,477/1,593 no-MTP) |
+
+### Concurrency Scaling (2026-08-02, MTP spec-3, real tokens, 40 req per level)
+
+| Concurrent | Aggregate tok/s | Δ vs no-MTP | Per-worker avg (min/max) | Latency avg / P95 |
+|------------|----------------|-------------|--------------------------|-------------------|
+| 1 | **215.7** | +59% | 215.8 (205.5/222.2) | 927 / 962 ms |
+| 2 | 346.9 | +45% | 176.4 (101.4/191.8) | 1,152 / 1,166 ms |
+| 4 | **606.3** | +39% | 152.4 (142.6/166.7) | 1,314 / 1,384 ms |
+| 8 | **927.2** | +26% | 118.3 (105.6/134.1) | 1,694 / 1,776 ms |
+| 16 | 1,310.0 | +18% | 95.8 (83.4/118.5) | 2,109 / 2,357 ms |
+| 32 | **1,576.4** | +13% | 68.8 (39.7/84.3) | 3,158 / 4,993 ms |
+
+**0 errors at every level.** MTP wins at every concurrency level; the gain shrinks as concurrency rises (as speculative overlap shrinks). Acceptance: **71.0%, 2.13 tokens accepted per draft** (vLLM `/metrics`). Test: `benchmarks/concurrency-scaling-test.py`, data in `benchmarks/concurrency-scaling-results.json` + `benchmarks/spec-tokens-sweep-summary.json`.
+
+### Prompt Processing / Prefill (2026-08-02, cache-free unique prompts, real tokens)
+
+| Target | Actual tokens | TTFT | Prefill tok/s | Δ vs no-MTP TTFT |
+|--------|---------------|------|---------------|------------------|
+| 1K | 1,000 | 0.180s | 5,568 | 1.07× |
+| 8K | 8,062 | 1.067s | 7,554 | 1.35× |
+| 32K | 31,974 | 5.016s | 6,375 | **5.67×** |
+| 64K | 64,068 | 12.978s | 4,937 | **5.78×** |
+| 128K | 127,956 | 36.377s | 3,518 | **5.90×** |
+| 256K | 255,988 | 110.942s | 2,307 | 1.51× |
+
+**True 256K prefill survives under MTP at 0.80** (no OOM; the ~170 MiB headroom projection was pessimistic). **The prefill regression is MTP-path overhead and N-invariant** — measured ~6× at 32K–128K for every spec-token value 1–5 (see sweep section below). For prefill-sensitive workloads (long documents), drop `--spec-method mtp --spec-tokens 3` — the no-MTP config is one flag-removal away (git history).
+
+## Latest Results (2026-08-01, no-MTP baseline — SUPERSEDED by MTP 08-02)
 
 ### Single-Request Decode (real API tokens, 5 runs each)
 
@@ -108,6 +146,26 @@ bf16 KV cache at 0.95 crashed; fp8 KV at 0.95 loaded but fragile ("alive but at 
 ### 2026-08-01 — Current config (TP=2, fp8 KV, flashinfer, gpu-mem 0.80) ✅ COMMITTED
 
 All numbers in the top sections. The 0.80 utilization is the OOM fix — leaves 1.4-4.3 GiB headroom and survives true 256K prefill.
+
+### 2026-08-02 — MTP spec-tokens sweep (1–5) → promoted spec-3 ✅ COMMITTED
+
+Sweep at 0.80+MTP: for each N ∈ {1..5}, boot → decode sweep 1–32-way → cache-free prefill probe (32K/128K) → `/metrics` acceptance.
+
+| N | 1-way | 4-way | 8-way | 16-way | 32-way | acc% | tok/draft | TTFT 32K | TTFT 128K |
+|---|-------|-------|-------|--------|--------|------|-----------|----------|-----------|
+| 1 | 171.5 | 539.2 | 873.0 | 1207.2 | 1640.5 | 87.8 | 0.88 | 5.82s | 37.29s |
+| 2 | 182.9 | 514.2 | 915.3 | 1252.8 | 1539.4 | 78.0 | 1.56 | 6.09s | 36.41s |
+| **3** | **215.7** | **606.3** | **927.2** | **1310.0** | **1576.4** | 71.0 | 2.13 | 5.50s | 37.22s |
+| 4 | 195.3 | 555.9 | 919.2 | 1205.7 | 1208.1 | 61.5 | 2.46 | 6.33s | 36.33s |
+| 5 | 212.9 | 602.5 | 930.3 | **0 (40 err)** | **0 (40 err)** | — | — | 6.17s | 36.43s |
+
+Findings:
+- **Spec-3 optimal**: best decode at every level, stable at 32-way. N=4 collapses at 32-way (−13% vs no-MTP). N=5 instant connection-level errors ≥16-way (40/40 in <1s).
+- **Prefill regression is N-invariant** (~6× at 32K–128K for every N) — it's MTP-path overhead, not tunable by spec-token count. The 08-01 headroom hypothesis (Ahmed) was **refuted** by the same-memory A/B: 0.80+MTP vs 0.80 no-MTP = 5.67–5.90× regression at 32K–128K.
+- Acceptance quality drops as N grows (87.8% → 61.5%) but accepted-tokens-per-draft rises (0.88 → 2.46); spec-3's 2.13/draft is the sweet spot.
+- Data: `benchmarks/spec-tokens-sweep-summary.json`, arms in `prefill-scaling-results-{074-mtp,080-mtp,080-nomtp}.json`, `concurrency-scaling-results-074-mtp-spec3.json`.
+- **Benchmark tooling fixes** (same commit): `prefill-scaling-test.py` now hard-fails when `transformers` is unavailable (the silent word-count fallback produced 1.5×-oversized prompts → HTTP 400 at 256K) and builds **unique seeded-random prompts per row** (repeating text let rows hit each other's prefix cache — measured a physically impossible 1.6s 128K TTFT).
+- **Launcher**: `deployment/start-vllm.sh` + `~/Desktop/VLLM.sh` promoted to MTP spec-3; specdecode test launcher retained as `deployment/start-vllm-specdecode-test.sh`.
 
 ## Measurement Note — Word Count vs Token Count
 

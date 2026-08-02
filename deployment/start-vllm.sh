@@ -3,13 +3,19 @@
 # start-vllm.sh — Production vLLM launch script (current config)
 # Dual RTX 3090 · Qwen3.6-35B-A3B pack-quantized · 262K context
 # ==============================================================
-# CURRENT PRODUCTION CONFIG (validated 2026-08-01):
-#   - Sustained burn: 416 tok/s aggregate (4 workers, real tokens),
-#     0 errors in 1,292 requests, 10 min
-#   - Prefill: 128K TTFT 6.2s, 256K TTFT 73.6s — survives, no OOM
-#     (1.4 GiB headroom at gpu-mem 0.80)
-#   - Single-request decode: 143-151 tok/s (real API tokens)
-#   - Cost: EUR0.043/1M tokens @ EUR0.11/kWh
+# CURRENT PRODUCTION CONFIG (validated 2026-08-02):
+#   MTP speculative decoding (--spec-method mtp --spec-tokens 3) at gpu-mem 0.80.
+#   Spec-tokens sweep (1-5) verdict: 3 is optimal — best decode at every
+#   concurrency level and stable; N=4 collapses at 32-way, N=5 errors at 16-way+.
+#   Decode (real tokens, vs no-MTP baseline):
+#     single 215.7 (+59% vs 135.4) | 4-way 606.3 (+39%) | 8-way 927.2 (+26%)
+#     16-way 1310 (+18%) | 32-way 1576.4 (+13%) | acceptance 71%, 2.13 tok/draft
+#   Prefill (cache-free TTFT, vs no-MTP): 32K 5.5s (vs 0.88s), 128K 37.2s (vs 6.2s),
+#     256K 110.9s (vs 73.6s) — survives, no OOM. Regression is MTP-path overhead
+#     and N-invariant (~6x at 32K-128K). For prefill-sensitive workloads, drop
+#     --spec-method/--spec-tokens (no-MTP config recoverable from git history).
+#   Prior burn (no-MTP): 416 tok/s agg, 0 errors in 1,292 req, 10 min.
+#   Cost: EUR0.043/1M tokens @ EUR0.11/kWh
 # ==============================================================
 
 cd ~
@@ -30,6 +36,8 @@ vllm serve ~/models/qwen3.6-35b-a3b-awq \
   --enable-prefix-caching \
   --enable-auto-tool-choice \
   --tool-call-parser qwen3_coder \
+  --spec-method mtp \
+  --spec-tokens 3 \
   --port 8000
 
 # ==============================================================

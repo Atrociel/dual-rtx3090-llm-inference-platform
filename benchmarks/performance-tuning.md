@@ -85,6 +85,27 @@ CUDA graphs enabled (no `--enforce-eager`) — ~10% gain. **Requires `VLLM_MEMOR
 
 The 32/32768 combo saturates both GPUs without the prefill-OOM risk of 64/65536. Measured concurrency scaling (2026-08-01, real tokens, 40 req/level): 1→135, 2→239, 4→435, 8→737, 16→1,106, 32→**1,395 tok/s** aggregate — near-linear scaling, 0 errors at every level (`benchmarks/concurrency-scaling-results.json`).
 
+### Speculative Decoding (MTP) — 2026-08-02 sweep verdict
+
+Qwen3.6-35B has **MTP built in** (`mtp_num_hidden_layers:1`, shared base weights, ~360 MiB/GPU) — no external draft model needed. Enable: `--spec-method mtp --spec-tokens 3`.
+
+Sweep (0.80+MTP, spec-tokens 1–5):
+
+| N | Decode 1-way | 8-way | 32-way | acc% | tok/draft | TTFT 32K | TTFT 128K |
+|---|--------------|-------|--------|------|-----------|----------|-----------|
+| 1 | 171.5 | 873.0 | 1640.5 | 87.8 | 0.88 | 5.82s | 37.29s |
+| 2 | 182.9 | 915.3 | 1539.4 | 78.0 | 1.56 | 6.09s | 36.41s |
+| **3** | **215.7** | **927.2** | **1576.4** | 71.0 | 2.13 | 5.50s | 37.22s |
+| 4 | 195.3 | 919.2 | 1208.1 | 61.5 | 2.46 | 6.33s | 36.33s |
+| 5 | 212.9 | 930.3 | **0 (40 err)** | — | — | 6.17s | 36.43s |
+
+Verdicts:
+- **spec-3 is the sweet spot** — best decode at every concurrency, stable at 32-way. Higher N buys marginal 8-way gain but N=4 collapses at 32-way (−13% vs no-MTP) and N=5 errors out ≥16-way (instant connection-level, 40/40 <1s).
+- **Decode gain shrinks with concurrency**: +59% single → +13% at 32-way (speculation overlap per step shrinks under batching).
+- **Prefill regression ~6× at 32K–128K is N-INVARIANT** — it's MTP forward-path overhead, not tunable via spec-token count, and not a memory-headroom effect (same-memory A/B proved it). 256K still survives (110.9s TTFT, no OOM).
+- **Workload guidance**: MTP for interactive/chat/decode-heavy loads; drop `--spec-method mtp --spec-tokens 3` for long-document prefill-heavy workloads.
+- Benchmark hygiene (learned the hard way): prefill tests MUST use unique per-row prompts (repeating text = prefix-cache contamination → impossible TTFTs) and MUST run with the venv python (system python lacks transformers → silent 1.5×-oversized prompts).
+
 ## Observed Bottlenecks
 
 | Bottleneck | Impact | Mitigation |

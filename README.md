@@ -9,12 +9,12 @@ A production-grade LLM inference server running on consumer hardware. This repos
 | **Model** | Qwen3.6-35B-A3B (4-bit pack-quantized, 35.3B param MoE, 3.6B active) |
 | **Hardware** | 2× RTX 3090 24 GB (Z690 Taichi, PCIe Gen5 x8 bifurcation) |
 | **Framework** | vLLM v0.26.0 (V1 engine, TP=2, FlashInfer, FP8 KV cache) |
-| **Generation throughput** | **150.6 tok/s single-request** — **416 tok/s aggregate** under 4-worker load (real API tokens) |
-| **Prompt processing** | **6,005–36,224 tok/s** (1K–32K ctx) · 20,766 tok/s @128K · 3,480 tok/s @256K |
-| **Max context** | **262,144 tokens** (true 256K prefill validated, no OOM) |
+| **Generation throughput** | **215.7 tok/s single-request** (+59% via MTP spec-decode) — **606.3 tok/s @ 4-way** (real API tokens) |
+| **Prompt processing** | **5,568 tok/s @ 1K** · 6,375 @ 32K · 3,518 @ 128K · 2,307 @ 256K (MTP; ~6× prefill cost — see qwen-results) |
+| **Max context** | **262,144 tokens** (true 256K prefill validated under MTP, no OOM) |
 | **System power** | **~590W** (287W + 203W GPUs + ~100W overhead) |
 | **Operating cost** | **€0.043 per 1M tokens** (~$0.048, 1.5M tok/hr, €0.065/hr) |
-| **Stability** | ✅ 10-min burn, 1,292 req, 0 errors · 256K prefill survives (1.4 GiB headroom) |
+| **Stability** | ✅ 10-min burn, 1,292 req, 0 errors · 256K prefill survives · MTP acceptance 71% (2.13 tok/draft) |
 | **Status** | Production — serving Hermes Agent + Free Claude Code |
 
 ## Repository Structure
@@ -51,21 +51,21 @@ dual-rtx3090-llm-inference-platform/
 
 ## Key Performance
 
-All throughput values below are **real tokens from API usage accounting** (not word counts). Measured 2026-08-01 on the current production config (vLLM 0.26.0, TP=2, FlashInfer, FP8 KV, gpu-mem 0.80).
+All throughput values below are **real tokens from API usage accounting** (not word counts). Measured 2026-08-02 on the current production config (vLLM 0.26.0, TP=2, FlashInfer, FP8 KV, gpu-mem 0.80, **MTP spec-3**). Full sweep + history: `benchmarks/qwen-results.md`.
 
 | Metric | Value | Notes |
 |--------|-------|-------|
-| **Single-request decode (100 tok)** | 150.6 tok/s | min 146.0 / max 151.7 |
-| **Single-request decode (200 tok)** | 146.3 tok/s | min 144.3 / max 149.3 |
-| **Single-request decode (500 tok)** | 143.5 tok/s | min 142.8 / max 144.6 |
-| **Sustained 4-worker decode** | 104.0 tok/s per-req | **416 tok/s aggregate** |
-| **Concurrency scaling** | 1→135 · 8→737 · **32→1,395 tok/s** | near-linear, 0 errors all levels |
-| **Latency (4-worker, 200-tok)** | P50 1,860ms · P95 1,902 · P99 2,299 · max 2,308 | 1,292 req, 0 errors |
-| **Prefill 1K / 8K / 32K** | 6,005 / 10,153 / 36,224 tok/s | TTFT 0.17 / 0.79 / 0.88s |
-| **Prefill 64K / 128K / 256K** | 28,533 / 20,766 / 3,480 tok/s | TTFT 2.24 / 6.17 / 73.6s |
-| **Max context** | 262,144 tokens | true 256K prefill, 1.4 GiB headroom |
+| **Single-request decode (200 tok)** | 215.7 tok/s | +59% vs no-MTP 135.4 |
+| **Single-request decode (100/500 tok)** | 194.3 / 197.8 tok/s | MTP profile (08-01 arm) |
+| **Sustained 4-worker decode** | 152.4 tok/s per-req | **606.3 tok/s aggregate** (+39%) |
+| **Concurrency scaling** | 1→215.7 · 8→927.2 · **32→1,576 tok/s** | MTP wins every level; 0 errors |
+| **Speculative acceptance** | 71.0% · 2.13 tok/draft | vLLM /metrics, spec-3 |
+| **Latency (4-worker, 200-tok)** | P50 1,860ms · P95 1,902 · P99 2,299 · max 2,308 | no-MTP burn era, 1,292 req 0 errors |
+| **Prefill 1K / 8K / 32K** | 5,568 / 7,554 / 6,375 tok/s | TTFT 0.18 / 1.07 / 5.02s (MTP) |
+| **Prefill 64K / 128K / 256K** | 4,937 / 3,518 / 2,307 tok/s | TTFT 12.98 / 36.38 / 110.9s — 256K survives |
+| **Max context** | 262,144 tokens | true 256K prefill under MTP |
 | **Tool calling** | ✅ `qwen3_coder` parser | Hermes/agent ready |
-| **GPU memory (steady-state)** | 19.7 GB / 24 GB per GPU | ~4.3 GiB headroom for KV spikes |
+| **GPU memory (steady-state)** | 19.4 GB / 24 GB per GPU | ~4.6 GiB headroom for KV spikes |
 | **Efficiency** | 0.71 tok/s/W · 2,539 tok/kWh | 590W system |
 | **GPU power / thermal** | GPU0 287W @ 77°C · GPU1 203W @ 69°C | both 99% util, stable plateau |
 

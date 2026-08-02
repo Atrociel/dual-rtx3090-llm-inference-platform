@@ -8,12 +8,27 @@ Differs from comprehensive-benchmark-v2.py:
   - Prefill tok/s = actual_prompt_tokens / ttft
   - Writes JSON results file
 """
-import json, time, urllib.request, sys, subprocess, statistics
+import json, time, urllib.request, sys, subprocess, statistics, random, os
 
 MODEL = '/home/ahmed/models/qwen3.6-35b-a3b-awq'
 BASE = 'http://localhost:8000'
 OUTPUT = '/home/ahmed/dual-rtx3090-llm-inference-platform/benchmarks/prefill-scaling-results.json'
-TARGETS = [1000, 8000, 32000, 64000, 128000, 256000]
+# Targets overridable via env (e.g. PREFILL_TARGETS=32000,128000 for probes)
+TARGETS = [int(x) for x in os.environ.get(
+    'PREFILL_TARGETS', '1000,8000,32000,64000,128000,256000').split(',')]
+
+# Random word pool for per-row UNIQUE prompts (kills cross-row prefix-cache hits)
+WORD_POOL = ("the quick brown fox jumps over lazy dog system model tensor parallel "
+             "memory cache attention kernel scheduler batch latency throughput "
+             "inference server request token stream decode prefill quantization "
+             "weight activation gradient optimization training dataset evaluation "
+             "accuracy bandwidth power thermal cluster network storage engine "
+             "worker device gpu driver module process thread queue protocol "
+             "endpoint api client auth header payload response error retry "
+             "timeout backoff circuit breaker health metric log trace dashboard "
+             "alert threshold policy config secret key rotation backup restore "
+             "snapshot volume container image registry deployment release version "
+             "patch upgrade rollback migrate").split()
 
 # Load real tokenizer for exact prompt construction
 try:
@@ -21,8 +36,10 @@ try:
     _tok = AutoTokenizer.from_pretrained(MODEL, trust_remote_code=True)
     print(f"Tokenizer loaded: {type(_tok).__name__}", flush=True)
 except Exception as e:
-    print(f"WARNING: tokenizer unavailable ({e}); using word-count fallback", flush=True)
-    _tok = None
+    print(f"FATAL: tokenizer unavailable ({e}); refusing to run with word-count "
+          f"fallback — it produces ~1.5x oversized prompts (silent benchmark corruption). "
+          f"Run with the venv python that has transformers.", flush=True)
+    sys.exit(1)
 
 def server_alive():
     try:
@@ -31,22 +48,25 @@ def server_alive():
     except Exception:
         return False
 
-def build_prompt(target_tokens, tokenizer=None):
-    """Build a prompt hitting `target_tokens` actual tokens (within 2%)."""
-    word = "machine learning artificial intelligence deep neural network transformer "
-    if tokenizer is None:
-        # fallback: word-count estimate (~0.44 actual tokens per nominal with old math)
-        wc = int(target_tokens / 0.44)
-        return (word * (wc // 9 + 2))[: wc * 6]
-    # iterate until token count converges
+def build_prompt(target_tokens, tokenizer, seed=None):
+    """Build a UNIQUE prompt per seed hitting `target_tokens` (within 2%).
+
+    Content is randomly sampled from WORD_POOL with a per-seed RNG, so every
+    benchmark row is a distinct prompt with no shared prefix. Cross-row prefix
+    cache hits corrupt TTFT (observed: 128K row measured 1.6s because the 64K
+    row's KV was still cached — physically impossible for fresh prefill).
+    """
+    rng = random.Random(seed if seed is not None else target_tokens)
+    def gen(wc):
+        return " ".join(rng.choice(WORD_POOL) for _ in range(wc))
     wc = int(target_tokens * 0.67)
-    prompt = (word * (wc // 9 + 2))[: wc * 6]
+    prompt = gen(wc)
     for _ in range(6):
         n = len(tokenizer.encode(prompt))
         if abs(n - target_tokens) / target_tokens < 0.02:
             break
         wc = max(1, int(wc * target_tokens / n))
-        prompt = (word * (wc // 9 + 2))[: wc * 6]
+        prompt = gen(wc)
     return prompt
 
 def prefill_measure(target):

@@ -1,0 +1,128 @@
+{
+  "config": {
+    "model": "/home/ahmed/models/qwen3.6-35b-a3b-awq",
+    "gpu_mem": 0.8,
+    "spec_method": "mtp",
+    "note": "sweep 2026-08-02, 0.80+MTP, cache-free prefill, real tokens"
+  },
+  "configs": {
+    "spec_1": {
+      "decode_aggregate_tok_s": {
+        "1": 171.5,
+        "2": 293.4,
+        "4": 539.2,
+        "8": 873.0,
+        "16": 1207.2,
+        "32": 1640.5
+      },
+      "decode_errors": {
+        "1": 0,
+        "2": 0,
+        "4": 0,
+        "8": 0,
+        "16": 0,
+        "32": 0
+      },
+      "prefill_ttft_s": {
+        "32000": 5.821,
+        "128000": 37.287
+      },
+      "acceptance_pct": 87.8,
+      "accepted_tokens_per_draft": 0.88
+    },
+    "spec_2": {
+      "decode_aggregate_tok_s": {
+        "1": 182.9,
+        "2": 296.6,
+        "4": 514.2,
+        "8": 915.3,
+        "16": 1252.8,
+        "32": 1539.4
+      },
+      "decode_errors": {
+        "1": 0,
+        "2": 0,
+        "4": 0,
+        "8": 0,
+        "16": 0,
+        "32": 0
+      },
+      "prefill_ttft_s": {
+        "32000": 6.092,
+        "128000": 36.407
+      },
+      "acceptance_pct": 78.0,
+      "accepted_tokens_per_draft": 1.56
+    },
+    "spec_3": {
+      "decode_aggregate_tok_s": {
+        "1": 215.7,
+        "2": 346.9,
+        "4": 606.3,
+        "8": 927.2,
+        "16": 1310.0,
+        "32": 1576.4
+      },
+      "decode_errors": {
+        "1": 0,
+        "2": 0,
+        "4": 0,
+        "8": 0,
+        "16": 0,
+        "32": 0
+      },
+      "prefill_ttft_s": {
+        "32000": 5.496,
+        "128000": 37.222
+      },
+      "acceptance_pct": 71.0,
+      "accepted_tokens_per_draft": 2.13
+    },
+    "spec_4": {
+      "decode_aggregate_tok_s": {
+        "1": 195.3,
+        "2": 303.5,
+        "4": 555.9,
+        "8": 919.2,
+        "16": 1205.7,
+        "32": 1208.1
+      },
+      "decode_errors": {
+        "1": 0,
+        "2": 0,
+        "4": 0,
+        "8": 0,
+        "16": 0,
+        "32": 0
+      },
+      "prefill_ttft_s": {
+        "32000": 6.33,
+        "128000": 36.327
+      },
+      "acceptance_pct": 61.5,
+      "accepted_tokens_per_draft": 2.46
+    },
+    "spec_5": {
+      "decode_aggregate_tok_s": {
+        "1": 212.9,
+        "2": 322.2,
+        "4": 602.5,
+        "8": 930.3,
+        "16": 0.0
+      },
+      "decode_errors": {
+        "1": 0,
+        "2": 0,
+        "4": 0,
+        "8": 0,
+        "16": 40
+      },
+      "prefill_ttft_s": {
+        "32000": 6.167,
+        "128000": 36.429
+      },
+      "acceptance_pct": null,
+      "accepted_tokens_per_draft": null
+    }
+  }
+}

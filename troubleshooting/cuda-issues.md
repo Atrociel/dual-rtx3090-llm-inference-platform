@@ -111,6 +111,14 @@ vllm serve ... --trust-remote-code
 
 **Solution**: Count via `usage.completion_tokens` / `usage.prompt_tokens` from the API response, or apply the 1.754 factor to historical word-rate data. Corrected values are used in the README and `benchmarks/qwen-results.md`.
 
+## Issue 10: MTP Speculative Decoding Pitfalls (Qwen3.6-35B)
+
+Three distinct traps, all hit in production:
+
+1. **External draft model auto-detection mismatch (vLLM 0.26)**: `qwen3-0.6b` has vocab 151,936 vs target 248,320 → rejected. `qwen3.5-2b` matches vocab (248,044) BUT its config has `mtp_*` fields → vLLM auto-detects it as a Qwen3_5MTP module, silently overrides `--spec-method draft_model`, then fails loading dense weights into the MoE-shaped MTP predictor: `no module or parameter named 'layers.0.mlp.down_proj' in Qwen3_5MultiTokenPredictor`. **Fix: no external draft at all** — Qwen3.6-35B has MTP built in; use `--spec-method mtp` with no `--spec-model`.
+2. **spec-tokens 5 instability**: boots fine, decodes fine at ≤8-way, but at 16/32-way concurrency every request fails instantly (connection-level, 40/40 in <1s, not timeouts). N=4 also degrades at 32-way (−13% vs no-MTP). **Use spec-tokens 3** (full sweep data in `benchmarks/qwen-results.md`).
+3. **Prefill regression is real and N-invariant**: MTP costs ~6× TTFT at 32K–128K for every spec-token value (same-memory A/B proved it's the MTP forward path, not headroom). 256K prefill still survives at gpu-mem 0.80 (110.9s TTFT).
+
 ## Quick Reference — CUDA Diagnostics
 
 ```bash
