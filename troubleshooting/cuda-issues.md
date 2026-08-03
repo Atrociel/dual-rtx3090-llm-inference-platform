@@ -111,9 +111,20 @@ vllm serve ... --trust-remote-code
 
 **Solution**: Count via `usage.completion_tokens` / `usage.prompt_tokens` from the API response, or apply the 1.754 factor to historical word-rate data. Corrected values are used in the README and `benchmarks/qwen-results.md`.
 
-## Issue 10: MTP Speculative Decoding Pitfalls (Qwen3.6-35B)
+## Issue 10: MTP Speculative Decoding — Correctness Bug + Pitfalls (Qwen3.6-35B)
 
-Three distinct traps, all hit in production:
+> **STATUS (2026-08-03): MTP is DISABLED in production.** Root cause of a real
+> **output-correctness bug**, not just a perf trade-off. A/B on 40 HumanEval problems
+> (same 40 prompts, chat format, temp 0): **MTP 27/40 (67.5%) vs no-MTP 30/40 (75.0%)**.
+> Per-problem diff: 5/40 outputs **diverged** from the no-MTP greedy result (4 wrong under
+> MTP, 1 wrong without). Spec-decode with rejection sampling is contractually **required to be
+> bit-identical to greedy at temp 0** — it is not in vLLM 0.26. This corrupts code/agent output
+> ~12% of the time, so decode speed does not justify it. **Reverted to no-MTP production; reported upstream.**
+>
+> Also invalidates earlier HumanEval/MBPP baselines (48.2% / 50.0%) which ran on the MTP server —
+> re-measure needed for the true model baseline.
+
+Three further traps, all hit in production:
 
 1. **External draft model auto-detection mismatch (vLLM 0.26)**: `qwen3-0.6b` has vocab 151,936 vs target 248,320 → rejected. `qwen3.5-2b` matches vocab (248,044) BUT its config has `mtp_*` fields → vLLM auto-detects it as a Qwen3_5MTP module, silently overrides `--spec-method draft_model`, then fails loading dense weights into the MoE-shaped MTP predictor: `no module or parameter named 'layers.0.mlp.down_proj' in Qwen3_5MultiTokenPredictor`. **Fix: no external draft at all** — Qwen3.6-35B has MTP built in; use `--spec-method mtp` with no `--spec-model`.
 2. **spec-tokens 5 instability**: boots fine, decodes fine at ≤8-way, but at 16/32-way concurrency every request fails instantly (connection-level, 40/40 in <1s, not timeouts). N=4 also degrades at 32-way (−13% vs no-MTP). **Use spec-tokens 3** (full sweep data in `benchmarks/qwen-results.md`).

@@ -2,7 +2,12 @@
 
 Measured performance on dual RTX 3090s using vLLM. All throughput values are **real tokens from API usage accounting** unless noted.
 
-## Current Production Configuration (validated 2026-08-02)
+## Current Production Configuration (validated 2026-08-03) — NO MTP
+
+> **2026-08-03: MTP rolled back.** vLLM 0.26 MTP spec-decode is NOT output-identical to
+> greedy (correctness A/B: 67.5% vs 75.0% on 40 HumanEval; 5/40 outputs diverged). Production
+> runs **no-MTP** (see `troubleshooting/cuda-issues.md` Issue 10). Fresh no-MTP numbers:
+> single 145.6 tok/s · 4-way 447.5 tok/s agg (real tokens, 08-03).
 
 | Setting | Value |
 |---------|-------|
@@ -22,7 +27,7 @@ Measured performance on dual RTX 3090s using vLLM. All throughput values are **r
 
 Launch: `deployment/start-vllm.sh` (mirrored in `~/Desktop/VLLM.sh`)
 
-## Latest Results (2026-08-02, MTP spec-3 — CURRENT)
+## Latest Results (2026-08-02, MTP spec-3 — SUPERSEDED 08-03, correctness bug)
 
 ### Single-Request Decode (real API tokens)
 

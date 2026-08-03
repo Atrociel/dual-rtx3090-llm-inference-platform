@@ -113,5 +113,5 @@ These have been tested but are not the primary running config:
 |---------|------------|-------|
 | FP8 | `~/launch-vllm-fp8.sh` | Port 8009, lower memory, faster prefill |
 | High context | `~/start-vllm.sh` (tuned) | 32K+ context with chunked prefill |
-| MTP speculative | `~/run-vllm-moe.sh` | Multi-Token Prediction (model supports MTP, config was unstable) |
+| MTP speculative | *(disabled — see ~/run-vllm-moe.sh history)* | vLLM 0.26 MTP has an output-correctness bug (not greedy-identical); rolled back 08-03 |
 | Docker | `deployment/docker-compose.yml` | Containerized deployment (not currently used) |

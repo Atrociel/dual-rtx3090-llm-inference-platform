@@ -3,19 +3,20 @@
 # start-vllm.sh — Production vLLM launch script (current config)
 # Dual RTX 3090 · Qwen3.6-35B-A3B pack-quantized · 262K context
 # ==============================================================
-# CURRENT PRODUCTION CONFIG (validated 2026-08-02):
-#   MTP speculative decoding (--spec-method mtp --spec-tokens 3) at gpu-mem 0.80.
-#   Spec-tokens sweep (1-5) verdict: 3 is optimal — best decode at every
-#   concurrency level and stable; N=4 collapses at 32-way, N=5 errors at 16-way+.
-#   Decode (real tokens, vs no-MTP baseline):
-#     single 215.7 (+59% vs 135.4) | 4-way 606.3 (+39%) | 8-way 927.2 (+26%)
-#     16-way 1310 (+18%) | 32-way 1576.4 (+13%) | acceptance 71%, 2.13 tok/draft
-#   Prefill (cache-free TTFT, vs no-MTP): 32K 5.5s (vs 0.88s), 128K 37.2s (vs 6.2s),
-#     256K 110.9s (vs 73.6s) — survives, no OOM. Regression is MTP-path overhead
-#     and N-invariant (~6x at 32K-128K). For prefill-sensitive workloads, drop
-#     --spec-method/--spec-tokens (no-MTP config recoverable from git history).
-#   Prior burn (no-MTP): 416 tok/s agg, 0 errors in 1,292 req, 10 min.
-#   Cost: EUR0.043/1M tokens @ EUR0.11/kWh
+# CURRENT PRODUCTION CONFIG (validated 2026-08-03): NO MTP — output-correct.
+
+# ⚠️ MTP (--spec-method mtp) DISABLED 2026-08-03 — vLLM 0.26 correctness bug.
+#   A/B (same 40 HumanEval, fair chat format, temp 0): MTP 27/40 (67.5%) vs
+#   no-MTP 30/40 (75.0%). 5/40 outputs DIVERGED from greedy — spec-decode with
+#   rejection sampling must be bit-identical to greedy; it is not. Output
+#   corruption for code/agent work is unacceptable. Tracked upstream.
+#   Throughput with MTP (2026-08-02, for reference only): single 215.7 tok/s,
+#   4-way 606.3, 32-way 1,576. Decode numbers in docs marked "speculative".
+#
+# Decode (no-MTP, real tokens): single ~150-160 tok/s · 4-way ~435 ·
+#   32-way ~1,395. Prefill 32K 0.88s · 128K 6.2s · 256K 73.6s (survives).
+# Sustained burn: 416 tok/s agg, 0 errors in 1,292 req (10 min).
+# Cost: EUR0.043/1M tokens @ EUR0.11/kWh (1.5M tok/hr).
 # ==============================================================
 
 cd ~
@@ -36,8 +37,6 @@ vllm serve ~/models/qwen3.6-35b-a3b-awq \
   --enable-prefix-caching \
   --enable-auto-tool-choice \
   --tool-call-parser qwen3_coder \
-  --spec-method mtp \
-  --spec-tokens 3 \
   --port 8000
 
 # ==============================================================
